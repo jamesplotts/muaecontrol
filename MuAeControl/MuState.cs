@@ -34,12 +34,12 @@ namespace MuAeControl
         private static readonly MethodInfo UpdateDeferredAirMethod =
             AccessTools.Method(typeof(LocomotiveAirSystem), "UpdateCachedShouldDeferToLocomotiveAir");
 
-        internal static MuRole GetRole(DieselLocomotive diesel)
+        internal static MuRole GetRole(BaseLocomotive loco)
         {
-            if (diesel == null || diesel.KeyValueObject == null)
+            if (loco == null || loco.KeyValueObject == null)
                 return MuRole.Disabled;
 
-            var props = new KeyValueProperties(diesel.KeyValueObject, PropsPrefix);
+            var props = new KeyValueProperties(loco.KeyValueObject, PropsPrefix);
             string raw = props[RoleKey].StringValue;
             if (raw == RoleMaster)
                 return MuRole.Master;
@@ -48,63 +48,63 @@ namespace MuAeControl
             return MuRole.Disabled;
         }
 
-        private static void WriteRole(DieselLocomotive diesel, MuRole role)
+        private static void WriteRole(BaseLocomotive loco, MuRole role)
         {
-            if (diesel == null || diesel.KeyValueObject == null)
+            if (loco == null || loco.KeyValueObject == null)
                 return;
 
             string encoded = role == MuRole.Master
                 ? RoleMaster
                 : role == MuRole.Slave ? RoleSlave : RoleDisabled;
 
-            var props = new KeyValueProperties(diesel.KeyValueObject, PropsPrefix);
+            var props = new KeyValueProperties(loco.KeyValueObject, PropsPrefix);
             if (props[RoleKey].StringValue != encoded)
                 props[RoleKey] = Value.String(encoded);
         }
 
-        internal static List<DieselLocomotive> GetCoupledDiesels(Car car)
+        internal static List<BaseLocomotive> GetCoupledLocomotives(Car car)
         {
-            var result = new List<DieselLocomotive>();
+            var result = new List<BaseLocomotive>();
             if (car == null || car.set == null)
             {
-                if (car is DieselLocomotive single)
+                if (car is BaseLocomotive single)
                     result.Add(single);
                 return result;
             }
 
             foreach (Car c in car.EnumerateCoupled())
             {
-                if (c is DieselLocomotive d)
-                    result.Add(d);
+                if (c is BaseLocomotive loco)
+                    result.Add(loco);
             }
             return result;
         }
 
-        internal static DieselLocomotive FindMasterInConsist(Car car, DieselLocomotive exclude = null)
+        internal static BaseLocomotive FindMasterInConsist(Car car, BaseLocomotive exclude = null)
         {
             if (car == null)
                 return null;
 
-            foreach (DieselLocomotive d in GetCoupledDiesels(car))
+            foreach (BaseLocomotive loco in GetCoupledLocomotives(car))
             {
-                if (d == exclude)
+                if (loco == exclude)
                     continue;
-                if (GetRole(d) == MuRole.Master)
-                    return d;
+                if (GetRole(loco) == MuRole.Master)
+                    return loco;
             }
             return null;
         }
 
-        internal static List<DieselLocomotive> FindSlavesInConsist(Car car)
+        internal static List<BaseLocomotive> FindSlavesInConsist(Car car)
         {
-            var slaves = new List<DieselLocomotive>();
+            var slaves = new List<BaseLocomotive>();
             if (car == null)
                 return slaves;
 
-            foreach (DieselLocomotive d in GetCoupledDiesels(car))
+            foreach (BaseLocomotive loco in GetCoupledLocomotives(car))
             {
-                if (GetRole(d) == MuRole.Slave)
-                    slaves.Add(d);
+                if (GetRole(loco) == MuRole.Slave)
+                    slaves.Add(loco);
             }
             return slaves;
         }
@@ -112,16 +112,16 @@ namespace MuAeControl
         /// <summary>
         /// Applies a user-requested role transition, enforcing all MU rules:
         /// - A Master cannot be set directly to Slave.
-        /// - Slave is only valid when another Diesel in the consist is Master.
-        /// - Setting a different Diesel to Master demotes the existing Master to Slave.
+        /// - Slave is only valid when another locomotive in the consist is Master.
+        /// - Setting a different locomotive to Master demotes the existing Master to Slave.
         /// - Disabling the Master resets any Slaves in the consist to Disabled.
         /// </summary>
-        internal static bool SetRole(DieselLocomotive diesel, MuRole requested)
+        internal static bool SetRole(BaseLocomotive loco, MuRole requested)
         {
-            if (diesel == null)
+            if (loco == null)
                 return false;
 
-            MuRole current = GetRole(diesel);
+            MuRole current = GetRole(loco);
             if (current == requested)
                 return true;
 
@@ -131,46 +131,46 @@ namespace MuAeControl
                 if (current == MuRole.Master)
                     return false;
 
-                DieselLocomotive master = FindMasterInConsist(diesel, exclude: diesel);
+                BaseLocomotive master = FindMasterInConsist(loco, exclude: loco);
                 if (master == null)
                     return false;
 
-                ConfigureAsSlave(diesel, master);
-                RefreshConsistCaches(diesel);
-                ModEntry.Log?.Info($"MU: {diesel.DisplayName} set to Slave (Master: {master.DisplayName}).");
+                ConfigureAsSlave(loco, master);
+                RefreshConsistCaches(loco);
+                ModEntry.Log?.Info($"MU: {loco.DisplayName} set to Slave (Master: {master.DisplayName}).");
                 return true;
             }
 
             if (requested == MuRole.Master)
             {
-                List<DieselLocomotive> coupled = GetCoupledDiesels(diesel);
-                var previousMasters = new List<DieselLocomotive>();
-                foreach (DieselLocomotive other in coupled)
+                List<BaseLocomotive> coupled = GetCoupledLocomotives(loco);
+                var previousMasters = new List<BaseLocomotive>();
+                foreach (BaseLocomotive other in coupled)
                 {
-                    if (other != diesel && GetRole(other) == MuRole.Master)
+                    if (other != loco && GetRole(other) == MuRole.Master)
                         previousMasters.Add(other);
                 }
 
-                ConfigureAsMaster(diesel);
+                ConfigureAsMaster(loco);
 
-                foreach (DieselLocomotive oldMaster in previousMasters)
+                foreach (BaseLocomotive oldMaster in previousMasters)
                 {
-                    ConfigureAsSlave(oldMaster, diesel);
+                    ConfigureAsSlave(oldMaster, loco);
                     ModEntry.Log?.Info($"MU: {oldMaster.DisplayName} switched from Master to Slave.");
                 }
 
-                RefreshConsistCaches(diesel);
-                ModEntry.Log?.Info($"MU: {diesel.DisplayName} set to Master.");
+                RefreshConsistCaches(loco);
+                ModEntry.Log?.Info($"MU: {loco.DisplayName} set to Master.");
                 return true;
             }
 
             // requested == MuRole.Disabled
             if (current == MuRole.Master)
             {
-                ConfigureAsDisabled(diesel, applySafeBrake: false, zeroControls: false);
-                foreach (DieselLocomotive other in GetCoupledDiesels(diesel))
+                ConfigureAsDisabled(loco, applySafeBrake: false, zeroControls: false);
+                foreach (BaseLocomotive other in GetCoupledLocomotives(loco))
                 {
-                    if (other != diesel && GetRole(other) == MuRole.Slave)
+                    if (other != loco && GetRole(other) == MuRole.Slave)
                     {
                         ConfigureAsDisabled(other, applySafeBrake: false, zeroControls: true);
                         ModEntry.Log?.Info($"MU: {other.DisplayName} disabled (Master was disabled).");
@@ -179,23 +179,23 @@ namespace MuAeControl
             }
             else
             {
-                ConfigureAsDisabled(diesel, applySafeBrake: false, zeroControls: true);
+                ConfigureAsDisabled(loco, applySafeBrake: false, zeroControls: true);
             }
 
-            RefreshConsistCaches(diesel);
-            ModEntry.Log?.Info($"MU: {diesel.DisplayName} set to MU Control Disabled.");
+            RefreshConsistCaches(loco);
+            ModEntry.Log?.Info($"MU: {loco.DisplayName} set to MU Control Disabled.");
             return true;
         }
 
-        internal static void ConfigureAsMaster(DieselLocomotive diesel)
+        internal static void ConfigureAsMaster(BaseLocomotive loco)
         {
-            WriteRole(diesel, MuRole.Master);
-            SetControlBool(diesel, PropertyChange.Control.Mu, false);
-            SetControlBool(diesel, PropertyChange.Control.CutOut, false);
-            UpdateAirMuState(diesel, isMuEnabled: false);
+            WriteRole(loco, MuRole.Master);
+            SetControlBool(loco, PropertyChange.Control.Mu, false);
+            SetControlBool(loco, PropertyChange.Control.CutOut, false);
+            UpdateAirMuState(loco, isMuEnabled: false);
         }
 
-        internal static void ConfigureAsSlave(DieselLocomotive slave, DieselLocomotive master)
+        internal static void ConfigureAsSlave(BaseLocomotive slave, BaseLocomotive master)
         {
             WriteRole(slave, MuRole.Slave);
             ClearAutoEngineerOrders(slave);
@@ -207,23 +207,23 @@ namespace MuAeControl
                 SyncControlsFromMaster(slave, master);
         }
 
-        internal static void ConfigureAsDisabled(DieselLocomotive diesel, bool applySafeBrake, bool zeroControls)
+        internal static void ConfigureAsDisabled(BaseLocomotive loco, bool applySafeBrake, bool zeroControls)
         {
-            WriteRole(diesel, MuRole.Disabled);
-            SetControlBool(diesel, PropertyChange.Control.Mu, false);
-            SetControlBool(diesel, PropertyChange.Control.CutOut, false);
-            UpdateAirMuState(diesel, isMuEnabled: false);
+            WriteRole(loco, MuRole.Disabled);
+            SetControlBool(loco, PropertyChange.Control.Mu, false);
+            SetControlBool(loco, PropertyChange.Control.CutOut, false);
+            UpdateAirMuState(loco, isMuEnabled: false);
 
             if (StateManager.IsHost)
             {
                 if (zeroControls)
                 {
-                    diesel.SendPropertyChange(PropertyChange.Control.Throttle, 0f);
-                    diesel.SendPropertyChange(PropertyChange.Control.Reverser, 0f);
+                    loco.SendPropertyChange(PropertyChange.Control.Throttle, 0f);
+                    loco.SendPropertyChange(PropertyChange.Control.Reverser, 0f);
                 }
                 if (applySafeBrake)
                 {
-                    diesel.SendPropertyChange(PropertyChange.Control.LocomotiveBrake, 1f);
+                    loco.SendPropertyChange(PropertyChange.Control.LocomotiveBrake, 1f);
                 }
             }
         }
@@ -232,7 +232,7 @@ namespace MuAeControl
         /// Called when a Slave is uncoupled from its Master: resets to Disabled, Idle, Neutral,
         /// cuts brakes back in, and applies the locomotive brake so it stops safely.
         /// </summary>
-        internal static void ResetOrphanedSlave(DieselLocomotive slave)
+        internal static void ResetOrphanedSlave(BaseLocomotive slave)
         {
             if (slave == null)
                 return;
@@ -243,16 +243,25 @@ namespace MuAeControl
             global::Console.Log($"MU: {slave.DisplayName} uncoupled from Master — reset to idle with brakes applied.");
         }
 
-        internal static void SyncControlsFromMaster(DieselLocomotive slave, DieselLocomotive master)
+        internal static void SyncControlsFromMaster(BaseLocomotive slave, BaseLocomotive master)
         {
             if (slave == null || master == null || slave.locomotiveControl == null || master.locomotiveControl == null)
                 return;
 
             float targetThrottle = master.locomotiveControl.AbstractThrottle;
             float masterRev = master.locomotiveControl.AbstractReverser;
-            float targetRev = Mathf.Abs(masterRev) < 0.01f
-                ? 0f
-                : (slave.FrontIsA == master.FrontIsA ? 1f : -1f) * Mathf.Sign(masterRev);
+            float targetRev;
+            if (Mathf.Abs(masterRev) < 0.01f)
+            {
+                targetRev = 0f;
+            }
+            else
+            {
+                // CutoffSettingForVelocity returns 1f for diesels and balanced cutoff for steam.
+                float cutoff = slave.CutoffSettingForVelocity(slave.velocity);
+                cutoff *= (slave.FrontIsA == master.FrontIsA ? 1f : -1f) * Mathf.Sign(masterRev);
+                targetRev = Mathf.Round(cutoff * 20f) / 20f;
+            }
 
             if (Mathf.Abs(slave.locomotiveControl.AbstractThrottle - targetThrottle) > 0.005f)
                 slave.SendPropertyChange(PropertyChange.Control.Throttle, targetThrottle);
@@ -261,19 +270,19 @@ namespace MuAeControl
                 slave.SendPropertyChange(PropertyChange.Control.Reverser, targetRev);
         }
 
-        internal static void ClearAutoEngineerOrders(DieselLocomotive diesel)
+        internal static void ClearAutoEngineerOrders(BaseLocomotive loco)
         {
-            if (diesel == null || diesel.KeyValueObject == null)
+            if (loco == null || loco.KeyValueObject == null)
                 return;
 
-            var persistence = new AutoEngineerPersistence(diesel.KeyValueObject);
+            var persistence = new AutoEngineerPersistence(loco.KeyValueObject);
             if (persistence.Orders.Enabled)
                 persistence.ClearOrders();
         }
 
-        internal static void UpdateAirMuState(DieselLocomotive diesel, bool isMuEnabled)
+        internal static void UpdateAirMuState(BaseLocomotive loco, bool isMuEnabled)
         {
-            if (diesel != null && diesel.air is LocomotiveAirSystem locoAir)
+            if (loco != null && loco.air is LocomotiveAirSystem locoAir)
             {
                 locoAir.IsMuEnabled = isMuEnabled;
                 UpdateDeferredAirMethod?.Invoke(locoAir, null);
@@ -282,19 +291,19 @@ namespace MuAeControl
 
         internal static void RefreshConsistCaches(Car car)
         {
-            foreach (DieselLocomotive d in GetCoupledDiesels(car))
+            foreach (BaseLocomotive loco in GetCoupledLocomotives(car))
             {
-                UpdateAirMuState(d, GetRole(d) == MuRole.Slave);
-                AutoEngineer ae = d.GetComponent<AutoEngineer>();
+                UpdateAirMuState(loco, GetRole(loco) == MuRole.Slave);
+                AutoEngineer ae = loco.GetComponent<AutoEngineer>();
                 if (ae != null)
                     InvalidateCachedCarsMethod?.Invoke(ae, null);
             }
         }
 
-        private static void SetControlBool(DieselLocomotive diesel, PropertyChange.Control control, bool value)
+        private static void SetControlBool(BaseLocomotive loco, PropertyChange.Control control, bool value)
         {
-            if (diesel.ControlProperties[control].BoolValue != value)
-                diesel.ControlProperties[control] = value;
+            if (loco.ControlProperties[control].BoolValue != value)
+                loco.ControlProperties[control] = value;
         }
     }
 }

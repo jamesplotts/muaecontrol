@@ -12,30 +12,30 @@ namespace MuAeControl
         private const string OptionMaster = "Master Unit";
         private const string OptionSlave = "Slave Unit";
 
-        internal static void Populate(UIPanelBuilder builder, DieselLocomotive diesel)
+        internal static void Populate(UIPanelBuilder builder, BaseLocomotive loco)
         {
-            if (diesel == null)
+            if (loco == null)
                 return;
 
-            // Rebuild this tab automatically whenever any coupled diesel's MU role changes.
-            List<DieselLocomotive> coupledDiesels = MuState.GetCoupledDiesels(diesel);
-            foreach (DieselLocomotive d in coupledDiesels)
+            // Rebuild this tab automatically whenever any coupled locomotive's MU role changes.
+            List<BaseLocomotive> coupledLocos = MuState.GetCoupledLocomotives(loco);
+            foreach (BaseLocomotive other in coupledLocos)
             {
-                if (d != null && d.KeyValueObject != null)
+                if (other != null && other.KeyValueObject != null)
                 {
                     builder.RebuildOnPropertyChange(
-                        new KeyValueProperties(d.KeyValueObject, MuState.PropsPrefix),
+                        new KeyValueProperties(other.KeyValueObject, MuState.PropsPrefix),
                         MuState.RoleKey);
                 }
             }
 
-            MuRole currentRole = MuState.GetRole(diesel);
-            DieselLocomotive otherMaster = MuState.FindMasterInConsist(diesel, exclude: diesel);
-            DieselLocomotive activeMaster = currentRole == MuRole.Master ? diesel : otherMaster;
+            MuRole currentRole = MuState.GetRole(loco);
+            BaseLocomotive otherMaster = MuState.FindMasterInConsist(loco, exclude: loco);
+            BaseLocomotive activeMaster = currentRole == MuRole.Master ? loco : otherMaster;
 
             // Build dropdown options according to rules:
             // - Master cannot be set to Slave.
-            // - Slave is only available when another Diesel in the consist is Master.
+            // - Slave is only available when another locomotive in the consist is Master.
             var options = new List<string> { OptionDisabled, OptionMaster };
             var roles = new List<MuRole> { MuRole.Disabled, MuRole.Master };
 
@@ -56,9 +56,9 @@ namespace MuAeControl
                     return;
 
                 MuRole chosen = roles[index];
-                if (chosen != MuState.GetRole(diesel))
+                if (chosen != MuState.GetRole(loco))
                 {
-                    MuState.SetRole(diesel, chosen);
+                    MuState.SetRole(loco, chosen);
                     builder.Rebuild();
                 }
             }));
@@ -66,12 +66,12 @@ namespace MuAeControl
             // Consist summary
             string masterText = activeMaster == null
                 ? "None"
-                : activeMaster == diesel
+                : activeMaster == loco
                     ? $"{activeMaster.DisplayName} (This unit)"
                     : activeMaster.DisplayName;
             builder.AddField("Master Unit", masterText);
 
-            List<DieselLocomotive> slaves = MuState.FindSlavesInConsist(diesel);
+            List<BaseLocomotive> slaves = MuState.FindSlavesInConsist(loco);
             string slavesText = slaves.Count == 0
                 ? "None"
                 : string.Join(", ", slaves.Select(s => s.DisplayName));
@@ -82,7 +82,7 @@ namespace MuAeControl
             // Contextual hint
             if (currentRole == MuRole.Master)
             {
-                builder.AddLabel("This unit controls all Slave diesels in the train (including DPU). Set Auto Engineer orders on this unit.");
+                builder.AddLabel("This unit controls all Slave locomotives in the train (including DPU). Set Auto Engineer orders on this unit.");
             }
             else if (currentRole == MuRole.Slave && activeMaster != null)
             {
@@ -94,7 +94,7 @@ namespace MuAeControl
             }
             else
             {
-                builder.AddLabel("Set one diesel in the train to Master Unit to enable Slave selection on other coupled diesels.");
+                builder.AddLabel("Set one locomotive in the train to Master Unit to enable Slave selection on other coupled locomotives.");
             }
 
             builder.AddExpandingVerticalSpacer();

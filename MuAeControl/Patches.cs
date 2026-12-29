@@ -19,7 +19,7 @@ namespace MuAeControl
             return inspector != null ? CarInspectorCarField?.GetValue(inspector) as Car : null;
         }
 
-        // 1. Add the "MU Engineer" tab to CarInspector for DieselLocomotive only.
+        // 1. Add the "MU Engineer" tab to CarInspector for all locomotives (Diesel and Steam).
         [HarmonyPatch(typeof(CarInspector), "BuildContent")]
         internal static class CarInspectorBuildContentPatch
         {
@@ -45,32 +45,32 @@ namespace MuAeControl
                 if (inspector == null || builderClosure == null)
                     return;
 
-                if (!(GetInspectorCar(inspector) is DieselLocomotive diesel))
+                if (!(GetInspectorCar(inspector) is BaseLocomotive loco))
                     return;
 
                 Action<UITabbedPanelBuilder> original = builderClosure;
                 builderClosure = tabBuilder =>
                 {
                     original(tabBuilder);
-                    tabBuilder.AddTab("MU Engineer", "mu-engineer", panel => MuInspectorTab.Populate(panel, diesel));
+                    tabBuilder.AddTab("MU Engineer", "mu-engineer", panel => MuInspectorTab.Populate(panel, loco));
                 };
             }
         }
 
-        // 2. Hide the vanilla "MU" checkbox on the Car tab for DieselLocomotive.
+        // 2. Hide the vanilla "MU" checkbox on the Car tab for all locomotives.
         [HarmonyPatch(typeof(CarInspector), "PopulateCarPanel")]
         internal static class PopulateCarPanelPatch
         {
-            internal static bool PopulatingDieselCarPanel;
+            internal static bool PopulatingLocoCarPanel;
 
             private static void Prefix(CarInspector __instance)
             {
-                PopulatingDieselCarPanel = GetInspectorCar(__instance) is DieselLocomotive;
+                PopulatingLocoCarPanel = GetInspectorCar(__instance) is BaseLocomotive;
             }
 
             private static void Finalizer()
             {
-                PopulatingDieselCarPanel = false;
+                PopulatingLocoCarPanel = false;
             }
         }
 
@@ -79,7 +79,7 @@ namespace MuAeControl
         {
             private static void Postfix(string label, IConfigurableElement __result)
             {
-                if (!PopulateCarPanelPatch.PopulatingDieselCarPanel)
+                if (!PopulateCarPanelPatch.PopulatingLocoCarPanel)
                     return;
 
                 if (label == "MU" && __result != null && __result.RectTransform != null)
@@ -91,53 +91,52 @@ namespace MuAeControl
             }
         }
 
-        // 3. Resolve MU source locomotive across the entire coupled consist (DPU support) for Diesels.
+        // 3. Resolve MU source locomotive across the entire coupled consist (DPU support) for all locomotives.
         [HarmonyPatch(typeof(BaseLocomotive), "FindMuSourceLocomotive")]
         internal static class FindMuSourceLocomotivePatch
         {
             private static bool Prefix(BaseLocomotive __instance, ref BaseLocomotive __result)
             {
-                if (!(__instance is DieselLocomotive diesel))
+                if (__instance == null)
                     return true;
 
-                if (MuState.GetRole(diesel) != MuRole.Slave)
+                if (MuState.GetRole(__instance) != MuRole.Slave)
                 {
                     __result = null;
                     return false;
                 }
 
-                __result = MuState.FindMasterInConsist(diesel, exclude: diesel);
+                __result = MuState.FindMasterInConsist(__instance, exclude: __instance);
                 return false;
             }
         }
 
-        // 4. Replace vanilla 1-second PeriodicUpdateForMu on Diesels with MuController's faster, neutral-safe sync.
+        // 4. Replace vanilla 1-second PeriodicUpdateForMu with MuController's faster, neutral-safe sync.
         [HarmonyPatch(typeof(BaseLocomotive), "PeriodicUpdateForMu")]
         internal static class PeriodicUpdateForMuPatch
         {
-            private static bool Prefix(BaseLocomotive __instance)
+            private static bool Prefix()
             {
-                // Let MuController handle DieselLocomotive; Steam continues using vanilla.
-                return !(__instance is DieselLocomotive);
+                return false;
             }
         }
 
-        // 5. Prevent AutoEngineer.FixMuCutOutIfNeeded from turning off MU on a Diesel Slave.
+        // 5. Prevent AutoEngineer.FixMuCutOutIfNeeded from turning off MU on a Slave locomotive.
         [HarmonyPatch(typeof(AutoEngineer), "FixMuCutOutIfNeeded")]
         internal static class FixMuCutOutIfNeededPatch
         {
             private static bool Prefix(AutoEngineer __instance)
             {
-                if (__instance != null && __instance.Locomotive is DieselLocomotive diesel && MuState.GetRole(diesel) == MuRole.Slave)
+                if (__instance != null && __instance.Locomotive != null && MuState.GetRole(__instance.Locomotive) == MuRole.Slave)
                 {
-                    MuState.ClearAutoEngineerOrders(diesel);
+                    MuState.ClearAutoEngineerOrders(__instance.Locomotive);
                     return false;
                 }
                 return true;
             }
         }
 
-        // 6. Hook coupling & uncoupling to auto-slave newly coupled Diesels and safely reset orphaned Slaves.
+        // 6. Hook coupling & uncoupling to auto-slave newly coupled locomotives and safely reset orphaned Slaves.
         [HarmonyPatch(typeof(Car), nameof(Car.HandleCoupledChange))]
         internal static class HandleCoupledChangePatch
         {

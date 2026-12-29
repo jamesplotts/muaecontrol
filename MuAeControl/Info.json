@@ -4,7 +4,7 @@
   "name": "Multi-Unit AE Control",
   "author": "jamesplotts",
   "url": "https://github.com/jamesplotts/muaecontrol",
-  "description": "Diesel-only Master/Slave Multi-Unit and DPU control with full Auto Engineer Waypoint mode support.",
+  "description": "Master/Slave Multi-Unit and DPU control for Diesel and Steam locomotives with full Auto Engineer Waypoint mode support.",
   "assemblies": [
     "MuAeControl.dll"
   ],
