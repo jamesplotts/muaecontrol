@@ -2,7 +2,11 @@
 
 A Railroader 0.6+ mod that adds dedicated **Master/Slave Multi-Unit (MU) and DPU control** for **Diesel and Steam locomotives** (including mixed consists) with full **Auto Engineer (Waypoint mode)** support.
 
+![Double-headed steam locomotives under Multi-Unit AE Control](docs/steam-doubleheader.jpg)
+
 ![MU Engineer tab in the Car Inspector](docs/mu-engineer-tab.jpg)
+
+![Double-headed steam freight running under Auto Engineer Waypoint mode](docs/steam-doubleheader-road.jpg)
 
 ## Features
 
