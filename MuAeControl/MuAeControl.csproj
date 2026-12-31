@@ -14,6 +14,7 @@
     <GameAssembly Include="UnityEngine.CoreModule" />
     <GameAssembly Include="UnityEngine.UI" />
     <GameAssembly Include="UnityEngine.UIModule" />
+    <GameAssembly Include="UnityEngine.TextRenderingModule" />
     <GameAssembly Include="Unity.TextMeshPro" />
     <GameAssembly Include="KeyValue.Runtime" />
     <GameAssembly Include="0Harmony" />

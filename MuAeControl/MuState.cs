@@ -298,6 +298,7 @@ namespace MuAeControl
                 if (ae != null)
                     InvalidateCachedCarsMethod?.Invoke(ae, null);
             }
+            MuHudPanel.RefreshAllAdapters();
         }
 
         private static void SetControlBool(BaseLocomotive loco, PropertyChange.Control control, bool value)

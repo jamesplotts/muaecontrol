@@ -29,6 +29,10 @@ A Railroader 0.6+ mod that adds dedicated **Master/Slave Multi-Unit (MU) and DPU
 
 ## Changelog
 
+### 0.3.0 (2026-12-30)
+- Added **MU Slave** mode option to the Selected Loco HUD mode selector dropdown (available whenever another locomotive in the consist is set as Master).
+- While in **MU Slave** mode, replaces the right-hand HUD sliders/controls with a **Select Master Unit** button and displays the MU Master's name underneath; switching to another mode in the dropdown exits MU Slave mode cleanly.
+
 ### 0.2.0 (2026-12-28)
 - Added full support for Steam locomotives (including articulated steam and mixed Diesel/Steam consists), with automatic speed-balanced cutoff on Steam slave units.
 

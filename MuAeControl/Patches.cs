@@ -1,10 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.Reflection;
+using Game.Messages;
 using HarmonyLib;
+using Helpers;
+using KeyValue.Runtime;
 using Model;
 using Model.AI;
 using UI.Builder;
 using UI.CarInspector;
+using UI.EngineControls;
 using UnityEngine;
 
 namespace MuAeControl
@@ -162,6 +167,88 @@ namespace MuAeControl
 
                 if (!isCoupled)
                     MuController.NotifyPostUncouple(__instance);
+            }
+        }
+
+        // 7. Selected Loco HUD: add "MU Slave" mode to dropdown and show "Select Master Unit" panel while slaved.
+        private static readonly FieldInfo CarObserversField =
+            AccessTools.Field(typeof(LocomotiveControlsUIAdapter), "_carObservers");
+
+        [HarmonyPatch(typeof(LocomotiveControlsUIAdapter), "OnEnable")]
+        internal static class HudOnEnablePatch
+        {
+            private static void Postfix(LocomotiveControlsUIAdapter __instance)
+            {
+                MuHudPanel.RegisterAdapter(__instance);
+                MuHudPanel.ApplyToAdapter(__instance);
+            }
+        }
+
+        [HarmonyPatch(typeof(LocomotiveControlsUIAdapter), "OnDisable")]
+        internal static class HudOnDisablePatch
+        {
+            private static void Postfix(LocomotiveControlsUIAdapter __instance)
+            {
+                MuHudPanel.UnregisterAdapter(__instance);
+            }
+        }
+
+        [HarmonyPatch(typeof(LocomotiveControlsUIAdapter), "UpdateForSelectedCar")]
+        internal static class HudUpdateForSelectedCarPatch
+        {
+            private static void Postfix(LocomotiveControlsUIAdapter __instance)
+            {
+                BaseLocomotive loco = TrainController.Shared?.SelectedLocomotive;
+                if (loco == null)
+                    return;
+
+                if (CarObserversField?.GetValue(__instance) is List<IDisposable> observers)
+                {
+                    foreach (BaseLocomotive coupled in MuState.GetCoupledLocomotives(loco))
+                    {
+                        if (coupled == null || coupled.KeyValueObject == null)
+                            continue;
+
+                        var props = new KeyValueProperties(coupled.KeyValueObject, MuState.PropsPrefix);
+                        observers.Add(props.Observe(MuState.RoleKey, _ => MuHudPanel.RefreshAdapter(__instance), callInitial: false));
+                    }
+                }
+
+                MuHudPanel.ApplyToAdapter(__instance);
+            }
+        }
+
+        [HarmonyPatch(typeof(LocomotiveControlsUIAdapter), "UpdateSelectedControlSet", typeof(Orders))]
+        internal static class HudUpdateSelectedControlSetPatch
+        {
+            private static void Postfix(LocomotiveControlsUIAdapter __instance)
+            {
+                MuHudPanel.ApplyToAdapter(__instance);
+            }
+        }
+
+        [HarmonyPatch(typeof(LocomotiveControlsUIAdapter), nameof(LocomotiveControlsUIAdapter.DropdownDidChange))]
+        internal static class HudDropdownDidChangePatch
+        {
+            private static bool Prefix(LocomotiveControlsUIAdapter __instance, int value)
+            {
+                BaseLocomotive loco = TrainController.Shared?.SelectedLocomotive;
+                if (loco == null)
+                    return true;
+
+                if (value == MuHudPanel.MuSlaveDropdownIndex)
+                {
+                    MuState.SetRole(loco, MuRole.Slave);
+                    MuHudPanel.RefreshAdapter(__instance);
+                    return false;
+                }
+
+                // Switching out of MU Slave to Manual / AE Road / AE Yard / AE Waypoint.
+                if (MuState.GetRole(loco) == MuRole.Slave)
+                {
+                    MuState.SetRole(loco, MuRole.Disabled);
+                }
+                return true;
             }
         }
     }
