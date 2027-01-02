@@ -1,3 +1,5 @@
+using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using Game.Messages;
@@ -33,6 +35,13 @@ namespace MuAeControl
 
         private static readonly MethodInfo UpdateDeferredAirMethod =
             AccessTools.Method(typeof(LocomotiveAirSystem), "UpdateCachedShouldDeferToLocomotiveAir");
+
+        private static bool _wqpLookedUp;
+        private static PropertyInfo _wqpControllerShared;
+        private static MethodInfo _wqpRemoveCurrent;
+        private static PropertyInfo _wqpStateShared;
+        private static MethodInfo _wqpGetLocoState;
+        private static PropertyInfo _wqpWaypointsProp;
 
         internal static MuRole GetRole(BaseLocomotive loco)
         {
@@ -199,6 +208,7 @@ namespace MuAeControl
         {
             WriteRole(slave, MuRole.Slave);
             ClearAutoEngineerOrders(slave);
+            ClearWaypointQueue(slave);
             SetControlBool(slave, PropertyChange.Control.CutOut, true);
             SetControlBool(slave, PropertyChange.Control.Mu, true);
             UpdateAirMuState(slave, isMuEnabled: true);
@@ -237,6 +247,8 @@ namespace MuAeControl
             if (slave == null)
                 return;
 
+            ClearAutoEngineerOrders(slave);
+            ClearWaypointQueue(slave);
             ConfigureAsDisabled(slave, applySafeBrake: true, zeroControls: true);
             RefreshConsistCaches(slave);
             ModEntry.Log?.Info($"MU: {slave.DisplayName} uncoupled from Master — reset to Disabled, Idle, Neutral, brake applied.");
@@ -278,6 +290,68 @@ namespace MuAeControl
             var persistence = new AutoEngineerPersistence(loco.KeyValueObject);
             if (persistence.Orders.Enabled)
                 persistence.ClearOrders();
+        }
+
+        /// <summary>
+        /// Clears any queued waypoints in WaypointQueue / WaypointQueuePlus (if installed)
+        /// so a locomotive that coupled onto an MU consist via a coupling waypoint won't
+        /// resume that stale waypoint and try to recouple after being disconnected.
+        /// </summary>
+        internal static void ClearWaypointQueue(BaseLocomotive loco)
+        {
+            if (loco == null || string.IsNullOrEmpty(loco.id))
+                return;
+
+            try
+            {
+                if (!_wqpLookedUp)
+                {
+                    _wqpLookedUp = true;
+                    Type controllerType = AccessTools.TypeByName("WaypointQueue.WaypointQueueController");
+                    Type stateManagerType = AccessTools.TypeByName("WaypointQueue.State.ModStateManager");
+                    if (controllerType != null && stateManagerType != null)
+                    {
+                        _wqpControllerShared = AccessTools.Property(controllerType, "Shared");
+                        _wqpRemoveCurrent = AccessTools.Method(controllerType, "RemoveCurrentWaypoint", new[] { typeof(string) });
+                        _wqpStateShared = AccessTools.Property(stateManagerType, "Shared");
+                        _wqpGetLocoState = AccessTools.Method(stateManagerType, "GetLocoWaypointState", new[] { typeof(string) });
+                    }
+                }
+
+                if (_wqpControllerShared == null || _wqpRemoveCurrent == null || _wqpStateShared == null || _wqpGetLocoState == null)
+                    return;
+
+                object controller = _wqpControllerShared.GetValue(null);
+                object stateManager = _wqpStateShared.GetValue(null);
+                if (controller == null || stateManager == null)
+                    return;
+
+                int cleared = 0;
+                for (int i = 0; i < 100; i++)
+                {
+                    object locoState = _wqpGetLocoState.Invoke(stateManager, new object[] { loco.id });
+                    if (locoState == null)
+                        break;
+
+                    if (_wqpWaypointsProp == null)
+                        _wqpWaypointsProp = AccessTools.Property(locoState.GetType(), "Waypoints");
+                    if (_wqpWaypointsProp == null)
+                        break;
+
+                    if (!(_wqpWaypointsProp.GetValue(locoState) is ICollection waypoints) || waypoints.Count == 0)
+                        break;
+
+                    _wqpRemoveCurrent.Invoke(controller, new object[] { loco.id });
+                    cleared++;
+                }
+
+                if (cleared > 0)
+                    ModEntry.Log?.Info($"MU: Cleared {cleared} queued waypoint(s) on {loco.DisplayName}.");
+            }
+            catch (Exception ex)
+            {
+                ModEntry.Log?.Warning($"MU: Could not clear waypoint queue on {loco.DisplayName}: {ex.Message}");
+            }
         }
 
         internal static void UpdateAirMuState(BaseLocomotive loco, bool isMuEnabled)

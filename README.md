@@ -29,6 +29,9 @@ A Railroader 0.6+ mod that adds dedicated **Master/Slave Multi-Unit (MU) and DPU
 
 ## Changelog
 
+### 0.3.1 (2027-01-02)
+- Fixed an interaction with WaypointQueue / WaypointQueuePlus where a locomotive that coupled onto an MU consist via a coupling waypoint kept that stale waypoint in its queue and tried to back off and recouple after being disconnected. Becoming an MU Slave or uncoupling from a Master now clears any queued waypoints for that locomotive.
+
 ### 0.3.0 (2026-12-30)
 - Added **MU Slave** mode option to the Selected Loco HUD mode selector dropdown (available whenever another locomotive in the consist is set as Master).
 - While in **MU Slave** mode, replaces the right-hand HUD sliders/controls with a **Select Master Unit** button and displays the MU Master's name underneath; switching to another mode in the dropdown exits MU Slave mode cleanly.
